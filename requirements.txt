@@ -4,3 +4,4 @@ numpy>=1.26,<3
 requests>=2.31,<3
 networkx>=3.2,<4
 matplotlib>=3.8,<4
+figentra==0.2.1

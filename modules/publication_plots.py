@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from modules.figure_style import axes, bubbles, key, rows, styled
+from matplotlib.ticker import MaxNLocator
 import math
 import textwrap
 
@@ -123,6 +125,15 @@ def _empty_figure(message: str = "No reduced enrichment terms available."):
     return fig
 
 
+SCORE = "−log₁₀(adjusted P-value)"
+
+
+def _category_key(ax, data):
+    key(ax, [(c, colour) for c, colour in CATEGORY_COLORS.items()
+             if c in set(data["Category"])])
+
+
+@styled
 def mirrored_enrichment_figure(
     reduced_tables: dict[str, pd.DataFrame],
     top_n_per_category: int = 10,
@@ -158,178 +169,57 @@ def mirrored_enrichment_figure(
     )
     data = data.iloc[::-1].reset_index(drop=True)
 
-    n = len(data)
-    height = max(6.0, 0.32 * n + 1.8)
-    fig, ax = plt.subplots(figsize=(12, height), dpi=150)
-    fig.patch.set_facecolor("white")
-    ax.set_facecolor("white")
-
-    data["LeftValue"] = -data["Significance"]
-    data["RightValue"] = data["Count"]
-    y = list(range(n))
-    ax.barh(
-        y,
-        data["LeftValue"],
-        height=0.70,
-        color=[CATEGORY_COLORS[c] for c in data["Category"]],
-        edgecolor="black",
-        linewidth=0.45,
-    )
-    ax.barh(
-        y,
-        data["RightValue"],
-        height=0.70,
-        color="#404040",
-        edgecolor="black",
-        linewidth=0.45,
-    )
-    ax.axvline(0, linewidth=1.2, color="black")
-
-    max_sig = max(float(data["Significance"].max()), 1.0)
-    max_count = max(float(data["RightValue"].max()), 1.0)
-    ax.set_xlim(-(max_sig * 2.20), max_count * 1.35)
-    ax.set_ylim(-1, n - 0.3)
-
-    label_x = -(max_sig * 1.08)
-    count_offset = max_count * 0.018
-    for i, row in data.iterrows():
-        ax.text(
-            label_x,
-            i,
-            row["Label"],
-            ha="right",
-            va="center",
-            fontsize=8.5,
-            fontweight="bold",
-            clip_on=False,
-        )
-        ax.text(
-            row["RightValue"] + count_offset,
-            i,
-            f"{int(row['Count'])}",
-            ha="left",
-            va="center",
-            fontsize=8.2,
-            fontweight="bold",
-        )
-
-    ax.set_yticks([])
-    ax.tick_params(axis="x", labelsize=9, width=1.0, length=5, direction="out")
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
-    ax.spines["left"].set_visible(False)
-    ax.spines["bottom"].set_linewidth(1.1)
-    ax.grid(False)
-
-    ax.text(
-        0.25,
-        -0.035,
-        r"$-\log_{10}$ (adjusted P-value)",
-        transform=ax.transAxes,
-        ha="center",
-        va="top",
-        fontsize=10,
-        fontweight="bold",
-    )
-    ax.text(
-        0.75,
-        -0.035,
-        "Gene Count",
-        transform=ax.transAxes,
-        ha="center",
-        va="top",
-        fontsize=10,
-        fontweight="bold",
-    )
-
-    handles = [
-        plt.Rectangle(
-            (0, 0),
-            1,
-            1,
-            facecolor=CATEGORY_COLORS[c],
-            edgecolor="black",
-            label=c,
-        )
-        for c in ["GO-MF", "GO-CC", "GO-BP", "Reactome"]
-        if c in set(data["Category"])
-    ]
-    ax.legend(
-        handles=handles,
-        loc="center left",
-        bbox_to_anchor=(1.01, 0.5),
-        frameon=False,
-        fontsize=9,
-    )
-    fig.subplots_adjust(left=0.50, right=0.84, top=0.98, bottom=0.10)
+    fig, left, y = rows(data["Label"], 13)
+    # Match the two physical plot heights without mixing their units.
+    width, height = fig.get_size_inches()
+    split = 1 - 3.55 / width
+    left.set_position([split - 3.25 / width, .95 / height, 3.25 / width, 1 - 1.71 / height])
+    right = fig.add_axes([split, .95 / height, 3 / width, 1 - 1.71 / height])
+    right.set_ylim(left.get_ylim())
+    right.set_yticks([])
+    left.barh(y, data["Significance"], height=.23, color=data["Category"].map(CATEGORY_COLORS))
+    right.barh(y, data["Count"], height=.23, color="#344F64")
+    left.set_xlim(max(1, data["Significance"].max()) * 1.07, 0)
+    maximum = max(1, data["Count"].max())
+    right.set_xlim(0, maximum * 1.23)
+    for pos, count in zip(y, data["Count"]):
+        right.text(count + maximum * .025, pos, f"{count:g}", va="center",
+                   fontsize=11, weight="bold", color="#203747")
+    axes(left, SCORE)
+    axes(right, "Gene count", integer=True)
+    right.xaxis.set_major_locator(MaxNLocator(nbins=4, integer=True, prune="lower"))
+    left.spines["left"].set_visible(False)
+    left.tick_params(axis="y", length=0)
+    _category_key(left, data)
     return fig
 
 
-def horizontal_bar_enrichment_figure(
-    reduced_tables: dict[str, pd.DataFrame],
-    **kwargs,
-):
+@styled
+def horizontal_bar_enrichment_figure(reduced_tables, **kwargs):
     data = prepare_publication_figure_data(reduced_tables, **kwargs)
     if data.empty:
         return _empty_figure()
-
-    data = data.sort_values(
-        ["_cat", "p.adjust", "Count"],
-        ascending=[True, True, False],
-    ).iloc[::-1].reset_index(drop=True)
-    n = len(data)
-    fig, ax = plt.subplots(figsize=(10, max(5.0, 0.34 * n + 1.5)), dpi=150)
-    y = list(range(n))
-    ax.barh(
-        y,
-        data["Significance"],
-        color=[CATEGORY_COLORS[c] for c in data["Category"]],
-        edgecolor="black",
-        linewidth=0.45,
-    )
-    ax.set_yticks(y)
-    ax.set_yticklabels(data["Label"], fontsize=8.5)
-    ax.set_xlabel(r"$-\log_{10}$ (adjusted P-value)", fontsize=10, fontweight="bold")
-    ax.tick_params(axis="x", direction="out", labelsize=9)
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
+    data = data.sort_values(["_cat", "p.adjust", "Count"], ascending=[True, True, False]).iloc[::-1]
+    fig, ax, y = rows(data["Label"], 11.8)
+    ax.barh(y, data["Significance"], height=.24, color=data["Category"].map(CATEGORY_COLORS))
+    axes(ax, SCORE)
+    _category_key(ax, data)
     fig.tight_layout()
     return fig
 
 
-def dot_enrichment_figure(
-    reduced_tables: dict[str, pd.DataFrame],
-    **kwargs,
-):
+@styled
+def dot_enrichment_figure(reduced_tables, **kwargs):
     data = prepare_publication_figure_data(reduced_tables, **kwargs)
     if data.empty:
         return _empty_figure()
-
-    data = data.sort_values(
-        ["_cat", "p.adjust", "Count"],
-        ascending=[True, True, False],
-    ).iloc[::-1].reset_index(drop=True)
-    n = len(data)
-    fig, ax = plt.subplots(figsize=(10, max(5.0, 0.34 * n + 1.5)), dpi=150)
-    y = list(range(n))
-    sizes = 24 + 18 * data["Count"].astype(float)
-    sc = ax.scatter(
-        data["GeneRatioValue"],
-        y,
-        s=sizes,
-        c=data["Significance"],
-        alpha=0.85,
-        edgecolors="black",
-        linewidths=0.4,
-    )
-    ax.set_yticks(y)
-    ax.set_yticklabels(data["Label"], fontsize=8.5)
-    ax.set_xlabel("Gene ratio", fontsize=10, fontweight="bold")
-    ax.tick_params(axis="x", direction="out", labelsize=9)
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
-    cbar = fig.colorbar(sc, ax=ax, pad=0.02)
-    cbar.set_label(r"$-\log_{10}$ (adjusted P-value)", fontsize=9)
+    data = data.sort_values(["_cat", "p.adjust", "Count"], ascending=[True, True, False]).iloc[::-1]
+    labels = [f"{cat}  ·  {term}" for cat, term in zip(data["Category"], data["Label"])]
+    fig, ax, y = rows(labels, 13)
+    sc = bubbles(ax, data["GeneRatioValue"], y, data["Count"], data["Significance"])
+    axes(ax, "Gene ratio")
+    cbar = fig.colorbar(sc, ax=ax, pad=.03, aspect=25, shrink=.92)
+    cbar.set_label(SCORE, fontsize=13, weight="bold")
     fig.tight_layout()
     return fig
 

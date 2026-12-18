@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import math
+from matplotlib.patches import Patch
+from modules.figure_style import HUB, OTHER, axes as style_metric, key, styled
 import matplotlib.pyplot as plt
 import networkx as nx
 import pandas as pd
@@ -7,6 +10,53 @@ import pandas as pd
 FIGSIZE = (6.66, 3.90)
 
 
+def _label_nodes(ax, graph, pos, sizes, font, centered, hubs, hub_color, other_color):
+    # Work in display points so node diameters and text extents share units.
+    ax.figure.canvas.draw()
+    renderer = ax.figure.canvas.get_renderer()
+    scale = 72 / ax.figure.dpi
+    nodes = list(graph)
+    coords = ax.transData.transform([pos[n] for n in nodes]) * scale
+    radii = [math.sqrt(size) / 2 for size in sizes]
+    obstacles = [(x-r, y-r, x+r, y+r) for (x, y), r in zip(coords, radii)]
+    used = []
+    for i in sorted(range(len(nodes)), key=lambda i: (nodes[i] not in hubs, -sizes[i])):
+        node = nodes[i]
+        x, y = coords[i]
+        t = ax.annotate(str(node), pos[node], xytext=(0, 0), textcoords="offset points",
+                        ha="center", va="center", fontsize=font, weight="bold",
+                        bbox=dict(boxstyle="round,pad=0.14", fc="white", ec="none", alpha=.94),
+                        zorder=6)
+        extent = t.get_window_extent(renderer)
+        w, h = extent.width * scale / 2 + 3, extent.height * scale / 2 + 3
+        directions = [(0,-1),(0,1),(1,0),(-1,0),(1,1),(-1,1),(1,-1),(-1,-1)]
+        offsets = [(0, 0)] if centered else []
+        offsets += [(a*(radii[i]+w+pad), b*(radii[i]+h+pad))
+                    for pad in (1, 13, 26, 40) for a,b in directions]
+        best = math.inf
+        for dx, dy in offsets:
+            box = (x+dx-w, y+dy-h, x+dx+w, y+dy+h)
+            collision = 0
+            for j, (l, b, r, top) in enumerate(obstacles + used):
+                if j == i:
+                    continue
+                if box[0] < r and box[2] > l and box[1] < top and box[3] > b:
+                    collision += 10 if j >= len(nodes) else 1
+            if collision < best:
+                best, chosen, footprint = collision, (dx, dy), box
+            if best == 0:
+                break
+        used.append(footprint)
+        t.set_position(chosen)
+        if chosen == (0, 0):
+            t.get_bbox_patch().set_facecolor(hub_color if node in hubs else other_color)
+            t.set_color("white" if node in hubs else "#172C40")
+        else:
+            ax.annotate("", pos[node], xytext=chosen, textcoords="offset points",
+                        arrowprops=dict(arrowstyle="-", color="#38566B", lw=.95, shrinkB=radii[i]), zorder=3)
+
+
+@styled
 def network_figure(
     graph: nx.Graph,
     hubs: set[str] | None = None,
@@ -19,7 +69,8 @@ def network_figure(
     show_regulatory_signs: bool = True,
 ):
     hubs = hubs or set()
-    fig, ax = plt.subplots(figsize=FIGSIZE, dpi=150)
+    side = min(18, max(7.5, math.sqrt(len(graph)) * 1.4))
+    fig, ax = plt.subplots(figsize=(side*1.1, side), dpi=120)
     fig.patch.set_facecolor("white")
     ax.set_facecolor("white")
 
@@ -43,8 +94,8 @@ def network_figure(
     sizes = [90 + 30 * degree[n] for n in graph.nodes]
 
     if colorblind_friendly:
-        hub_color = "#0072B2"
-        other_color = "#B8B8B8"
+        hub_color = HUB
+        other_color = OTHER
         edge_color = "#5F6368"
     else:
         hub_color = "#2E9B4D"
@@ -61,7 +112,8 @@ def network_figure(
         graph,
         pos,
         width=widths,
-        alpha=0.42,
+        node_size=sizes,
+        alpha=0.29,
         edge_color=edge_color,
         arrows=graph.is_directed(),
         arrowsize=12 if graph.is_directed() else 10,
@@ -78,34 +130,6 @@ def network_figure(
         alpha=0.95,
         ax=ax,
     )
-
-    if show_labels:
-        if label_font_size is None:
-            label_size = 7 if graph.number_of_nodes() <= 40 else 5
-        else:
-            label_size = max(5, min(int(label_font_size), 50))
-
-        if center_node_labels:
-            label_pos = pos
-            valign = "center"
-        else:
-            ys = [float(value[1]) for value in pos.values()]
-            span = (max(ys) - min(ys)) if ys else 1.0
-            offset = max(span * 0.035, 0.025)
-            label_pos = {
-                node: (float(x), float(y) - offset)
-                for node, (x, y) in pos.items()
-            }
-            valign = "top"
-
-        nx.draw_networkx_labels(
-            graph,
-            label_pos,
-            font_size=label_size,
-            font_weight="bold",
-            verticalalignment=valign,
-            ax=ax,
-        )
 
     if graph.is_directed() and show_regulatory_signs:
         edge_labels = {}
@@ -127,20 +151,21 @@ def network_figure(
                 ax=ax,
             )
 
-    title = (
-        "STRING regulatory network"
-        if graph.is_directed()
-        else "STRING PPI with 4/4 consensus hubs"
-    )
-    ax.set_title(title, fontsize=11, fontweight="bold")
+    ax.margins(.17)
+    ax.set_aspect("equal", adjustable="box")
     ax.axis("off")
-    fig.tight_layout()
+    fig.subplots_adjust(left=.04, right=.96, bottom=.04, top=.9)
+    key(ax, [("4/4 consensus hub", hub_color), ("Other target", other_color)])
+    if show_labels:
+        font = 12 if label_font_size is None else max(5, min(int(label_font_size), 50))
+        _label_nodes(ax, graph, pos, sizes, font, center_node_labels, hubs, hub_color, other_color)
     return fig
 
 
+@styled
 def consensus_centrality_figure(ranked: pd.DataFrame, top_n: int):
     metrics = ["Degree", "Betweenness", "Closeness", "Eigenvector"]
-    fig, axes = plt.subplots(2, 2, figsize=(8.2, 6.2), dpi=150)
+    fig, axes = plt.subplots(2, 2, figsize=(10, max(6.6, 2.6 + .51 * min(top_n, len(ranked)))), dpi=120)
     axes = axes.ravel()
 
     if ranked.empty:
@@ -165,35 +190,14 @@ def consensus_centrality_figure(ranked: pd.DataFrame, top_n: int):
             .head(min(top_n, len(ranked)))
             .sort_values(metric, ascending=True)
         )
-        colors = ["#2E9B4D" if gene in consensus else "#D94A45" for gene in data["Gene"]]
-        ax.barh(data["Gene"], data[metric], color=colors)
-        ax.set_xlabel(metric, fontsize=9, fontweight="bold")
-        ax.set_ylabel("")
-        ax.set_title(
-            f"({chr(65 + idx)}) {metric}",
-            fontsize=10,
-            fontweight="bold",
-            loc="left",
-        )
-        ax.tick_params(
-            axis="both",
-            labelsize=8,
-            width=1.2,
-            length=4,
-            direction="out",
-            pad=3,
-        )
-        ax.spines["left"].set_linewidth(1.5)
-        ax.spines["bottom"].set_linewidth(1.5)
-        ax.spines["top"].set_visible(False)
-        ax.spines["right"].set_visible(False)
-
-    fig.text(
-        0.5,
-        0.01,
-        f"Green = 4/4 consensus hub; red = not 4/4 consensus · Top {top_n} per metric",
-        ha="center",
-        fontsize=8,
-    )
-    fig.tight_layout(rect=[0, 0.04, 1, 1])
+        colors = [HUB if gene in consensus else OTHER for gene in data["Gene"]]
+        ax.barh(data["Gene"], data[metric], color=colors, height=.72)
+        style_metric(ax, "", integer=metric == "Degree")
+        ax.set_title(f"{chr(65 + idx)}   {metric}", fontsize=15, weight="bold",
+                     loc="left", pad=10)
+    fig.legend(handles=[Patch(color=HUB, label="4/4 consensus hub"),
+                        Patch(color=OTHER, label="Other target")],
+               loc="upper center", ncol=2, frameon=False,
+               prop={"weight": "bold", "size": 11})
+    fig.tight_layout(rect=[0, 0, 1, 1 - .48 / fig.get_figheight()], h_pad=2, w_pad=2)
     return fig
