@@ -51,6 +51,7 @@ class FigureTests(unittest.TestCase):
             self.assertEqual(len(f.axes[0].get_yticklabels()), 1)
         f = enrichment_figure(pd.DataFrame({"description": ["term"], "fdr": [.03],
                                              "number_of_genes": [4]}), "STRING")
+        self.assertIsNone(f._suptitle)
         self.assertEqual(f.axes[0].get_legend().get_title().get_text(), "Gene count")
         self.assertFalse(publication_enrichment_figure({}).axes[0].axison)
 
@@ -67,3 +68,7 @@ class FigureTests(unittest.TestCase):
                            "4/4 consensus hub": [True, False]})
         f = consensus_centrality_figure(df, 1)
         self.assertEqual([ax.get_yticklabels()[0].get_text() for ax in f.axes], list("ABAA"))
+        self.assertTrue(all(not ax.get_title(loc="left") for ax in f.axes))
+        self.assertEqual([ax.get_xlabel() for ax in f.axes],
+                         ["Degree", "Betweenness", "Closeness", "Eigenvector"])
+        self.assertEqual([ax.texts[0].get_text() for ax in f.axes], list("ABCD"))

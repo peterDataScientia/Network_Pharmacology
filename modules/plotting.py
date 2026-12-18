@@ -52,7 +52,6 @@ def enrichment_figure(data: pd.DataFrame, title: str, top_n: int = 15):
     fig, ax, y = rows(labels, 11)
     sc = bubbles(ax, plot["score"], y, plot["number_of_genes"], plot["score"])
     axes(ax, "−log₁₀(FDR)")
-    fig.suptitle(title, weight="bold", fontsize=15)
     fig.colorbar(sc, ax=ax, pad=0.03, aspect=32).set_label("−log₁₀(FDR)", weight="bold")
     fig.tight_layout()
     return fig

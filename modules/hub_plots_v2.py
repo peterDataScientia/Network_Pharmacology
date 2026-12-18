@@ -192,9 +192,9 @@ def consensus_centrality_figure(ranked: pd.DataFrame, top_n: int):
         )
         colors = [HUB if gene in consensus else OTHER for gene in data["Gene"]]
         ax.barh(data["Gene"], data[metric], color=colors, height=.72)
-        style_metric(ax, "", integer=metric == "Degree")
-        ax.set_title(f"{chr(65 + idx)}   {metric}", fontsize=15, weight="bold",
-                     loc="left", pad=10)
+        style_metric(ax, metric, integer=metric == "Degree")
+        ax.text(0, 1.035, chr(65 + idx), transform=ax.transAxes,
+                ha="left", va="bottom", fontsize=15, weight="bold")
     fig.legend(handles=[Patch(color=HUB, label="4/4 consensus hub"),
                         Patch(color=OTHER, label="Other target")],
                loc="upper center", ncol=2, frameon=False,
