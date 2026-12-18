@@ -374,6 +374,15 @@ reduce_reactome <- function(df) {
     clusters <- 1L
   } else {
     hc <- hclust(as.dist(1 - sim), method = "average")
+    # Average linkage is monotone in exact arithmetic. Tied merges can
+    # differ by a few ulps, which makes cutree(h = ...) reject the tree.
+    if (is.unsorted(hc$height)) {
+      monotone <- cummax(hc$height)
+      if (any(monotone - hc$height > 1e-12)) {
+        stop("Reactome average-linkage merge heights decreased by more than 1e-12.")
+      }
+      hc$height <- monotone
+    }
     # Preserve exact boundary semantics from the validated reference workflow.
     # Direct subtraction can produce e.g. 1 - 0.70 = 0.30000000000000004,
     # which can merge a cluster exactly at distance 0.30 that the historical
